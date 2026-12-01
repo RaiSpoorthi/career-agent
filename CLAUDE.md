@@ -4,7 +4,8 @@ A personal job-application system that anyone can clone and fill with their own 
 "The user" below is whoever runs this copy. Personal notes, if any, are in `CLAUDE.local.md` (not committed).
 
 ## Personal files vs committed files
-- The user's details live in `profile/baseline.yaml`, `config/answers.yaml` and `config/sources.yaml`.
+- The user's details live in `profile/baseline.yaml` (plus `profile/skill_answers.yaml`, their Raise ATS answers),
+  `config/answers.yaml` and `config/sources.yaml`.
   They are git-ignored. Never commit them, and never copy anything from them into committed files
   (examples, tests, README, docs).
 - Committed examples: `profile/baseline.example.yaml` (a made-up person, marked `sample: true`),
@@ -32,7 +33,10 @@ A personal job-application system that anyone can clone and fill with their own 
   "(open to discussion)" and shown on the job page. A required question with no answer, a captcha, or an
   unconfirmed submission must end in `awaiting-human`. Never add captcha solving.
 - Raising ATS scores must stay honest: only skills/tools the profile backs (keywords.add_supported_skills,
-  the guard) and the automatic improve pass (setting `ats_target`). Never add a missing skill to reach a score.
+  the guard), the automatic improve pass (setting `ats_target`), and the user's own answers on the Raise ATS page
+  (career/skillqa.py -> profile/skill_answers.yaml, merged by profile.merge_skill_answers). A "yes" needs the job or
+  project and the user's own one-line description; never pre-fill, suggest or generate those answers, and never
+  write to skill_answers.yaml except from the user's answer. Never add a missing skill to reach a score.
 - Keep the daily submission cap and the "review" default for `apply_mode`.
 - Links from strangers (Telegram exports) go through `career/linksafety.py` before anything opens them; unsafe ones
   are saved as skipped and never opened. Never weaken that screen. `career/jdfetch.py` reads only public job data

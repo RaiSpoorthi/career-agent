@@ -198,7 +198,7 @@ def client(project):
 
 def test_pages_render(client):
     for url in ["/", "/jobs", "/jobs?status=discovered", "/needs", "/settings", "/activity?level=run",
-                "/jobs?fit=SKIP", "/job/J0001", "/job/J0003", "/gaps", "/activity"]:
+                "/jobs?fit=SKIP", "/job/J0001", "/job/J0003", "/gaps", "/activity", "/raise-ats"]:
         resp = client.get(url)
         assert resp.status_code == 200, url
     home = client.get("/").get_data(as_text=True)
@@ -286,3 +286,14 @@ def test_cli_discovery_commands(project, monkeypatch, capsys):
     assert jobs.main(["applied", "J0001", "--date", "2026-11-10"]) == 0
     out = capsys.readouterr().out
     assert "2 job link(s)" in out and "No sources configured" in out and "marked applied on 2026-11-10" in out
+
+
+def test_raise_ats_page_saves_answers_to_the_personal_file(client, project):
+    page = client.get("/raise-ats").get_data(as_text=True)
+    assert "Raise your ATS score" in page
+    resp = client.post("/raise-ats/answer", data={"term": "Ansible", "answer": "yes", "where": "", "what": "x"},
+                       follow_redirects=True)
+    assert "Pick the job or project" in resp.get_data(as_text=True)
+    assert not (project / "profile" / "skill_answers.yaml").exists()
+    client.post("/raise-ats/answer", data={"term": "Ansible", "answer": "no"})
+    assert "answer: 'no'" in (project / "profile" / "skill_answers.yaml").read_text(encoding="utf-8")

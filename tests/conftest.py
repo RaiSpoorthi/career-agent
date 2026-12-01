@@ -14,7 +14,8 @@ os.environ["CAREER_AGENT_EXAMPLES"] = str(Path(__file__).resolve().parent.parent
 os.environ["GMAIL_ADDRESS"] = os.environ["GMAIL_APP_PASSWORD"] = ""
 os.environ["TELEGRAM_BOT_TOKEN"] = ""  # never reach a real bot from tests
 
-PERSONAL = ("baseline.yaml", "answers.yaml", "sources.yaml", ".env", "data", "output", "learning", "career-agent")
+PERSONAL = ("baseline.yaml", "skill_answers.yaml", "answers.yaml", "sources.yaml", ".env", "data", "output", "learning",
+            "career-agent")
 JUNK = ("__pycache__", ".venv", ".git", ".pytest_cache", ".ruff_cache")
 
 

@@ -7,6 +7,7 @@ Personal files (your profile, form answers, job sources) are not in git. Each ha
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -53,6 +54,48 @@ def profile_path(root: Path = ROOT) -> Path:
     raise FileNotFoundError(f"No profile yet ({PROFILE_FILE}). Run:  python jobs.py init  and then fill it in.")
 
 
+SKILL_ANSWERS = "skill_answers.yaml"  # next to baseline.yaml: your answers on the dashboard's Raise ATS page
+
+
+def merge_skill_answers(data: dict[str, Any], answers: list[dict[str, Any]]) -> None:
+    """Add what you confirmed on the Raise ATS page (career/skillqa.py) to the loaded profile, in place.
+
+    yes        -> the skill at work level (a job) or project level (a project), in that entry's stack, and your
+                  one-line description of what you did as a new bullet of that entry (its source for rewording);
+    coursework -> the skill at academic level ("Familiar with" only);
+    no         -> nothing (it is only remembered so you are not asked again).
+    """
+    entries = {e["id"]: (kind, e) for kind in ("experience", "projects") for e in data.get(kind) or []}
+    skills = data.setdefault("skills", [])
+    for item in answers:
+        name, answer = str(item.get("name") or "").strip(), item.get("answer")
+        if not name or answer not in ("yes", "coursework"):
+            continue
+        current = next((s for s in skills if s["name"].lower() == name.lower()), None)
+        if answer == "coursework":
+            if current is None:
+                skills.append({"name": name, "level": "academic", "group": "familiar"})
+            continue
+        if item.get("where") not in entries:
+            continue
+        kind, entry = entries[item["where"]]
+        level = "work" if kind == "experience" else "project"
+        group = item.get("group") or "tools"
+        if current is None:
+            skills.append({"name": name, "level": level, "group": group})
+        elif current["level"] not in CLAIMABLE or (current["level"] == "project" and level == "work"):
+            current["level"] = level
+            if current["group"] == "familiar":
+                current["group"] = group
+        stack = entry.setdefault("stack", [])
+        if name.lower() not in {s.lower() for s in stack}:
+            stack.append(name)
+        what = str(item.get("what") or "").strip()
+        bullet_id = f"{entry['id']}.you-{re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')}"
+        if what and bullet_id not in {b["id"] for b in entry.get("bullets") or []}:
+            entry.setdefault("bullets", []).append({"id": bullet_id, "text": what})
+
+
 @dataclass
 class Profile:
     data: dict[str, Any]
@@ -68,6 +111,10 @@ class Profile:
         if data.get("sample") and not using_examples():
             raise ValueError(f"{path.name} still describes the sample person. Replace it with your own details "
                              "and delete the `sample: true` line, then try again.")
+        answers = path.with_name(SKILL_ANSWERS)
+        if _yours(answers):
+            with open(answers, encoding="utf-8") as fh:
+                merge_skill_answers(data, (yaml.safe_load(fh) or {}).get("skills") or [])
         profile = cls(data=data)
         for entry in data.get("experience", []) + data.get("projects", []):
             profile.entries[entry["id"]] = entry

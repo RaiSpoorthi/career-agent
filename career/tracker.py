@@ -47,6 +47,7 @@ DEFAULT_SETTINGS = {
     "min_keyword_score": "45",       # only jobs at or above this exact-keyword match are processed automatically
     "tailor_fits": "APPLY+REVIEW",   # fits that get a resume automatically: APPLY, or APPLY+REVIEW
     "ats_target": "85",              # below this ATS estimate, one more Gemini pass tries to raise it (0 = off)
+    "ask_below": "90",               # Raise ATS page: ask about missing skills for resumes under this (0 = off)
     "market_pay": "on",              # on = estimate market pay per job (one Gemini call) for the salary answer
     "max_packets_per_run": "8",      # Gemini calls per run (free tier has daily limits)
     "gemini_gap_seconds": "12",      # pause between Gemini calls

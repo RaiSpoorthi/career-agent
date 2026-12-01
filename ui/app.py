@@ -40,6 +40,9 @@ SETTING_HELP = {
                             "daily limit."),
     "ats_target": ("ATS target", None, "When Gemini's ATS estimate is below this, one more pass tries to raise it "
                    "using only what your profile backs (one extra Gemini call). 0 = off."),
+    "ask_below": ("Ask me skill questions for resumes under this ATS", None,
+                  "The Raise ATS page asks what you have done with the skills these resumes miss. No Gemini calls "
+                  "until you press \"Update these resumes\". 0 = off."),
     "gemini_gap_seconds": ("Pause between Gemini calls (seconds)", None, ""),
     "max_applications_per_day": ("Automatic submissions per day", None, "A low number keeps this a personal job "
                                  "search, not a bulk sender."),
@@ -151,6 +154,7 @@ iframe.preview{width:100%;height:760px;border:1px solid var(--line);border-radiu
 <a href="{{ url_for('needs') }}" class="{{ 'on' if active=='needs' }}">Needs you{% if waiting %} <span class="badge">{{ waiting }}</span>{% endif %}</a>
 <a href="{{ url_for('jobs') }}" class="{{ 'on' if active=='jobs' }}">Jobs</a>
 <a href="{{ url_for('add_job') }}" class="{{ 'on' if active=='add' }}">Add job</a>
+<a href="{{ url_for('raise_ats') }}" class="{{ 'on' if active=='raise' }}">Raise ATS{% if questions %} <span class="badge">{{ questions }}</span>{% endif %}</a>
 <a href="{{ url_for('gaps') }}" class="{{ 'on' if active=='gaps' }}">Learn next</a>
 <a href="{{ url_for('activity') }}" class="{{ 'on' if active=='log' }}">Logs</a>
 <a href="{{ url_for('settings') }}" class="{{ 'on' if active=='settings' }}">Settings</a>
@@ -426,6 +430,38 @@ If the description picks up extra page text, select just the description first, 
 <p class="note">The bookmark only copies what is on the page you're looking at, when you click it, like copy and paste. The agent never visits LinkedIn or Naukri itself.</p></div>
 {% endblock %}""",
 
+    "raise.html": """{% extends 'base.html' %}{% block body %}
+<h1>Raise your ATS score</h1>
+<div class="muted" style="margin-bottom:16px">{{ below|length }} waiting resume{{ 's' if below|length != 1 }} score{{ 's' if below|length == 1 }} under {{ target }} (Settings → "Ask me skill questions").
+A resume can only use skills your profile backs, so these are the skills those jobs ask for that it doesn't show yet.
+Answer <b>yes</b> only if it really happened: what you write becomes a resume bullet, and interviewers will ask about it.
+<b>No</b> is fine: you won't be asked again, and the skill stays on Learn next.</div>
+{% if revisable %}<div class="card"><div class="row" style="justify-content:space-between;align-items:center">
+<div><b>{{ revisable|length }} resume{{ 's' if revisable|length != 1 }} can use your answers</b>
+<div class="note">{% for r, names in revisable[:6] %}{{ r.id }} {{ r.role }} ({{ names|join(', ') }}){{ '; ' if not loop.last }}{% endfor %}{{ '…' if revisable|length > 6 }}
+· one Gemini call each, up to {{ per_run }} per press.</div></div>
+<form method="post" action="{{ url_for('raise_ats_improve') }}" class="inline"><button>Update these resumes →</button></form></div></div>{% endif %}
+{% if not target %}<div class="card muted">Questions are off (Settings → "Ask me skill questions for resumes under").</div>
+{% elif not questions_list %}<div class="card muted">No questions right now.{% if below %} The resumes under {{ target }} miss nothing your answers could add; use "Ask for changes" on a job to rework one.{% endif %}</div>{% endif %}
+{% for q in questions_list %}<div class="card">
+<h2 style="margin-bottom:4px">{{ q.name }}</h2>
+<div class="note" style="margin-bottom:10px">{% if q.kind == 'coursework' %}In your profile as coursework only, so it can only go under "Familiar with". {% endif %}Asked by {{ q.jobs|length }} resume{{ 's' if q.jobs|length != 1 }} under {{ target }}:
+{% for r in q.jobs[:5] %}<a href="{{ url_for('job', job_id=r.id) }}">{{ r.id }}</a> {{ r.role }} ({{ r.ats_score }}){{ ', ' if not loop.last }}{% endfor %}{{ '…' if q.jobs|length > 5 }}</div>
+<form method="post" action="{{ url_for('raise_ats_answer') }}">
+<input type="hidden" name="term" value="{{ q.term }}">
+<div class="row" style="gap:16px;margin-bottom:10px">
+<label><input type="radio" name="answer" value="yes" required> Yes, I used {{ q.name }} in a job or project</label>
+{% if q.kind == 'missing' %}<label><input type="radio" name="answer" value="coursework"> Only in coursework / self-study</label>{% endif %}
+<label><input type="radio" name="answer" value="no"> No</label></div>
+<div class="grid" style="grid-template-columns:1fr 2fr;gap:12px">
+<label class="field"><b>Where (if yes)</b><select name="where"><option value="">Choose…</option>
+{% for e in entries %}<option value="{{ e.id }}">{{ e.label }}</option>{% endfor %}</select></label>
+<label class="field"><b>What did you do with it? (if yes: one line, your own words)</b>
+<input name="what" maxlength="260" placeholder="e.g. Containerized the drift checker with Docker so it runs the same locally and in CI."></label></div>
+<button>Save answer</button></form></div>{% endfor %}
+<p class="note">Your answers are saved in profile/skill_answers.yaml (private, never committed). Edit or delete a line there to change one.</p>
+{% endblock %}""",
+
     "gaps.html": """{% extends 'base.html' %}{% macro skill_row(s) %}<div class="skill">
 <div><b>{{ s.skill }}</b><div class="note">{{ s.area }}</div></div>
 <div><div class="bar"><span style="width:{{ s.share }}%"></span></div><div class="note">{{ s.count }} of {{ total }} jobs</div></div>
@@ -543,9 +579,17 @@ def create_app(root: Path = ROOT) -> Flask:
         if request.method == "POST" and origin and origin.split("//")[-1] != request.host:
             abort(403)
 
+    def question_count() -> int:
+        from career import skillqa
+        try:
+            return len(skillqa.open_questions(tracker, profile()))
+        except (OSError, ValueError, KeyError):  # no profile yet, or one being edited
+            return 0
+
     @app.context_processor
     def shared():
         return {"waiting": len(tracker.rows("awaiting-human")), "mode": tracker.setting("apply_mode"),
+                "questions": question_count(),
                 "notes": [n for n in tracker.notifications() if n["kind"] != "needs-you"][:3],
                 "task": {"name": task["name"], "tail": "\n" + "\n".join(task["lines"][-6:])} if running() else None,
                 "browsers": open_browsers()}
@@ -806,6 +850,38 @@ def create_app(root: Path = ROOT) -> Flask:
         code, out = run_cli(root, "ingest-inbox")
         flash(out or "Done.")
         return redirect(url_for("dashboard"))
+
+    @app.get("/raise-ats")
+    def raise_ats():
+        from career import skillqa
+        p = profile()
+        entries = [{"id": e["id"], "label": f"{e['title']} · {e.get('org', '')}"} for e in p.data["experience"]]
+        entries += [{"id": e["id"], "label": f"Project: {e['name']}"} for e in p.data["projects"]]
+        return render_template("raise.html", active="raise", target=skillqa._target(tracker),
+                               below=skillqa.below_target(tracker), questions_list=skillqa.open_questions(tracker, p),
+                               revisable=skillqa.jobs_to_revise(tracker, p), entries=entries,
+                               per_run=tracker.setting("max_packets_per_run"))
+
+    @app.post("/raise-ats/answer")
+    def raise_ats_answer():
+        from career import skillqa
+        f = request.form
+        try:
+            item = skillqa.save_answer(root, profile(), f.get("term", ""), f.get("answer", ""), f.get("where", ""),
+                                       f.get("what", ""))
+        except (ValueError, KeyError) as exc:
+            flash(str(exc))
+            return redirect(url_for("raise_ats"))
+        flash({"yes": f"Added {item['name']} to your profile with your bullet. Press \"Update these resumes\" when "
+                      "you're done answering.",
+               "coursework": f"{item['name']} added as coursework (\"Familiar with\").",
+               "no": f"Noted: no {item['name']}. You won't be asked again."}[item["answer"]])
+        return redirect(url_for("raise_ats"))
+
+    @app.post("/raise-ats/improve")
+    def raise_ats_improve():
+        start("Updating resumes with your answers", "improve-ats")
+        return redirect(url_for("raise_ats"))
 
     @app.get("/gaps")
     def gaps():

@@ -25,7 +25,7 @@ from pathlib import Path
 from career.tracker import FIELDS, SETTINGS_STAMP, Tracker
 
 STATE_DIR = ".state"  # this computer's clone of the private state repo (git-ignored)
-PERSONAL = ("profile/baseline.yaml", "config/answers.yaml", "config/sources.yaml")
+PERSONAL = ("profile/baseline.yaml", "profile/skill_answers.yaml", "config/answers.yaml", "config/sources.yaml")
 
 
 class SyncError(RuntimeError):

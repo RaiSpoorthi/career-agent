@@ -247,6 +247,14 @@ The ATS numbers are Gemini's estimates; real ATS tools differ. Two things raise 
 - If the estimate is below your **ATS target** (Settings, 85 by default), one more Gemini pass rewrites the resume
   to match the job more closely, and the better version is kept.
 
+- The **Raise ATS** page asks you about the skills that resumes under 90 (Settings: "Ask me skill questions")
+  miss: "Have you used Docker? Where, and what did you do with it?" Answer **yes** only if it happened: pick the
+  job or project and write one line in your own words. That line becomes a resume bullet (the guard lets Gemini
+  reword it, never add to it) and the skill joins that entry's stack. **Coursework only** adds it under "Familiar
+  with"; **no** adds nothing and isn't asked again. Then press **Update these resumes** (or
+  `python jobs.py improve-ats`): each resume your answers can help is revised (one Gemini call each). Answers are
+  kept in `profile/skill_answers.yaml` (personal, never committed, synced to the cloud with your profile).
+
 A skill you don't have is never added to reach a score; it goes to **Learn next** instead. If a job keeps scoring
 low, that's usually a real gap.
 
@@ -263,6 +271,7 @@ The full description is folded underneath.
 - **Needs you:** applications waiting for you, with **Take over**, the resume and the answers.
 - **Jobs:** every job with source, fit, keyword %, ATS before → after, shortlist estimate, status and applied-on date.
 - **Add job:** paste a job you found and apply to it.
+- **Raise ATS:** questions about skills your low-scoring resumes miss; your answers update the profile and resumes.
 - **Learn next:** skills to study, ranked by how many jobs ask for them, with free resources.
 - **Logs** and **Settings** (apply mode, limits, and your sources and answers files).
 

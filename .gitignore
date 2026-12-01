@@ -5,6 +5,7 @@ gmail_token.json
 
 # your personal details: each has a committed *.example.yaml (python jobs.py init copies them)
 profile/baseline.yaml
+profile/skill_answers.yaml
 config/answers.yaml
 config/sources.yaml
 CLAUDE.local.md

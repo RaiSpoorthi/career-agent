@@ -14,6 +14,7 @@ The agent (does everything below in one pass):
   python jobs.py ui                       dashboard at http://127.0.0.1:5055 (Needs you, logs, settings)
   python jobs.py telegram-setup           connect your Telegram bot: forward job posts to it
   python jobs.py finish-all               open each waiting application filled in, to submit one after another
+  python jobs.py improve-ats              revise waiting resumes with your answers from the Raise ATS page
 
 Free (no AI, no internet):
   python jobs.py add                      save a job (paste its description), get keyword score + fit check
@@ -392,6 +393,36 @@ def cmd_telegram_setup(args) -> int:
     return 0
 
 
+IMPROVE_REQUEST = ("Show these skills, which I have now confirmed in my profile, where this job asks for them: "
+                   "{names}. Use my new bullets about them where they fit this job.")
+
+
+def cmd_improve_ats(args) -> int:
+    """Revise the waiting resumes that your Raise ATS answers can help (one Gemini call each)."""
+    from career import packet, skillqa
+
+    t, profile = tracker.Tracker(), _profile()
+    todo = skillqa.jobs_to_revise(t, profile)
+    if not todo:
+        say("No waiting resume under your ATS target can use your answers yet.")
+        return 0
+    limit = args.limit or int(t.setting("max_packets_per_run") or 8)
+    say(f"{len(todo)} resume(s) can use your answers; revising up to {limit} now.")
+    for row, names in todo[:limit]:
+        before = row["ats_score"] or "-"
+        code = packet.revise_packet(t, profile, row["id"], IMPROVE_REQUEST.format(names=", ".join(names)),
+                                    say=lambda *_: None)
+        after = t.get(row["id"])["ats_score"] or "-"
+        say(f"  {row['id']} {row['role'][:40]}: ATS {before} -> {after}" if code == packet.OK
+            else f"  {row['id']}: could not revise (code {code}); try again later")
+        if code == packet.LLM_FAILED:
+            say("Gemini is not answering now (often the free daily limit). Run this again later.")
+            return 1
+    if len(todo) > limit:
+        say(f"{len(todo) - limit} more next time (python jobs.py improve-ats).")
+    return 0
+
+
 def cmd_fetch_descriptions(args) -> int:
     from career import jdfetch
 
@@ -498,6 +529,8 @@ def build_parser() -> argparse.ArgumentParser:
     cs = sub.add_parser("cloud-setup", help="connect this computer to your private state repo (once)")
     cs.add_argument("repo", help="OWNER/NAME of the private repo, e.g. you/career-agent-state")
     sub.add_parser("fetch-descriptions", help="fetch full descriptions for jobs that came with only a title")
+    p = sub.add_parser("improve-ats", help="revise waiting resumes with your answers from the Raise ATS page")
+    p.add_argument("--limit", type=int, default=0, help="at most this many resumes (default: max_packets_per_run)")
     sub.add_parser("finish-all", help="open each waiting application filled in, one after another, to submit")
     sub.add_parser("telegram-setup", help="connect your own Telegram bot (send it /start first)")
     sub.add_parser("rescore", help="re-check saved jobs against your current rules (after editing preferences)")
@@ -549,7 +582,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 COMMANDS = {"init": cmd_init, "run": cmd_run, "apply-now": cmd_apply_now, "revise": cmd_revise,
-            "rescore": cmd_rescore, "fetch-descriptions": cmd_fetch_descriptions, "telegram-setup": cmd_telegram_setup,
+            "rescore": cmd_rescore, "fetch-descriptions": cmd_fetch_descriptions,
+            "improve-ats": cmd_improve_ats, "telegram-setup": cmd_telegram_setup,
             "finish-all": cmd_finish_all,
             "sync": cmd_sync, "cloud-setup": cmd_cloud_setup,
             "auto-apply": cmd_auto_apply, "takeover": cmd_auto_apply,
