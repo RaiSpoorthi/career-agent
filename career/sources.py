@@ -57,6 +57,41 @@ def fetch_text(url: str) -> str:
     return _request(url, "text/html,application/xhtml+xml,*/*")
 
 
+def post_json(url: str, body: dict):
+    """POST a JSON body to a public job-board API (Workday's job search takes its filters this way)."""
+    req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), method="POST",
+                                 headers={"User-Agent": USER_AGENT, "Accept": "application/json",
+                                          "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310 - https URLs from your own config
+        return json.loads(resp.read().decode("utf-8", "replace"))
+
+
+# ---------------------------------------------------------------------------
+# When a listing was posted (used to keep only fresh jobs: `max_age_days` in sources.yaml)
+# ---------------------------------------------------------------------------
+def posted_date(value) -> str:
+    """ISO date (YYYY-MM-DD) from a board's timestamp: ISO text or epoch milliseconds. '' if unknown."""
+    if value in (None, ""):
+        return ""
+    try:
+        if isinstance(value, (int, float)) or str(value).isdigit():
+            return datetime.fromtimestamp(int(value) / 1000).date().isoformat()
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).date().isoformat()
+    except (ValueError, OSError, OverflowError):
+        return ""
+
+
+def age_days(job: Job, today: datetime | None = None) -> int | None:
+    """Days since the listing was posted, or None when the board did not say."""
+    raw = job.extra.get("posted", "")
+    if not raw:
+        return None
+    try:
+        return max(0, ((today or datetime.now()).date() - datetime.fromisoformat(raw).date()).days)
+    except ValueError:
+        return None
+
+
 def html_to_text(raw: str) -> str:
     """Turn HTML (or HTML-escaped HTML) into plain text with line breaks kept."""
     text = html.unescape(raw or "")
@@ -89,7 +124,8 @@ def parse_greenhouse(data: dict, company: str, board: str = "") -> list[Job]:
             url=item.get("absolute_url", ""),
             location=(item.get("location") or {}).get("name", ""),
             description=html_to_text(item.get("content", "")),
-            extra={"apply_url": hosted},
+            extra={"apply_url": hosted,
+                   "posted": posted_date(item.get("first_published") or item.get("updated_at"))},
         ))
     return jobs
 
@@ -105,7 +141,8 @@ def parse_lever(data: list, company: str) -> list[Job]:
             url=item.get("hostedUrl", ""), location=cats.get("location", ""),
             description=(body + "\n" + extras).strip(),
             extra={"apply_url": item.get("applyUrl") or (item.get("hostedUrl", "").rstrip("/") + "/apply"
-                                                         if item.get("hostedUrl") else "")},
+                                                         if item.get("hostedUrl") else ""),
+                   "posted": posted_date(item.get("createdAt"))},
         ))
     return jobs
 
@@ -127,7 +164,8 @@ def parse_ashby(data: dict, company: str) -> list[Job]:
         body = item.get("descriptionPlain") or html_to_text(item.get("descriptionHtml", ""))
         jobs.append(Job(source="ashby", title=item.get("title", ""), company=company, url=item.get("jobUrl", ""),
                         location=location, description=(body + ("\nCompensation: " + pay if pay else "")).strip(),
-                        extra={"apply_url": item.get("applyUrl", "")}))
+                        extra={"apply_url": item.get("applyUrl", ""),
+                               "posted": posted_date(item.get("publishedAt"))}))
     return jobs
 
 
@@ -171,6 +209,53 @@ def smartrecruiters_detail(data: dict) -> str:
     parts = [html_to_text((sections.get(k) or {}).get("text", ""))
              for k in ("jobDescription", "qualifications", "additionalInformation")]
     return "\n".join(p for p in parts if p)
+
+
+# --- Workday (many large companies' India offices post here: Visa, banks, chip makers...) -----------
+# Read-only, public: the same JSON the company's own job site shows to any visitor, no account.
+# Applying on Workday needs an account in your name, so the agent never applies there: it prepares
+# the packet and hands the job to you.
+WORKDAY_SEARCH_LIMIT = 20
+_WD_POSTED = re.compile(r"posted\s+(today|yesterday|(\d+)\+?\s+days?\s+ago)", re.I)
+
+
+def workday_base(host: str, tenant: str, site: str) -> str:
+    return f"https://{host}/wday/cxs/{tenant}/{site}"
+
+
+def workday_page(host: str, site: str, path: str = "") -> str:
+    """The job's address on the company's public Workday site (what you open to apply)."""
+    return f"https://{host}/en-US/{site}{path}"
+
+
+def workday_posted(text: str, today: datetime | None = None) -> str:
+    """'Posted Today' / 'Posted Yesterday' / 'Posted 3 Days Ago' / 'Posted 30+ Days Ago' -> ISO date."""
+    match = _WD_POSTED.search(text or "")
+    if not match:
+        return ""
+    word = match.group(1).lower()
+    days = 0 if word == "today" else 1 if word == "yesterday" else int(match.group(2))
+    return ((today or datetime.now()) - timedelta(days=days)).date().isoformat()
+
+
+def parse_workday_list(data: dict, company: str, host: str, site: str, today: datetime | None = None) -> list[Job]:
+    """The search result has no description; `workday_detail` fills it in for the listings you keep."""
+    jobs = []
+    for item in (data or {}).get("jobPostings") or []:
+        path = item.get("externalPath") or ""
+        if not path:
+            continue
+        jobs.append(Job(source="workday", title=item.get("title", ""), company=company,
+                        url=workday_page(host, site, path), location=item.get("locationsText", "") or "",
+                        extra={"detail_path": path, "posted": workday_posted(item.get("postedOn", ""), today)}))
+    return jobs
+
+
+def workday_detail(data: dict) -> tuple[str, str]:
+    """(description, location) from a Workday job's detail JSON."""
+    info = (data or {}).get("jobPostingInfo") or {}
+    location = ", ".join(x for x in [info.get("location", "")] + list(info.get("additionalLocations") or []) if x)
+    return html_to_text(info.get("jobDescription", "")), location
 
 
 REMOTIVE_URL = "https://remotive.com/api/remote-jobs?category=software-dev"

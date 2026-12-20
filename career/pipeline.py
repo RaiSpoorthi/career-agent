@@ -51,16 +51,27 @@ def _location_ok(location: str, places: list[str]) -> bool:
     return not places or not low or any(p.lower() in low for p in places)
 
 
+def _fresh(job: sources.Job, max_age: int | None) -> bool:
+    """Keep a listing posted within `max_age` days. A listing whose board gives no date is kept."""
+    if not max_age:
+        return True
+    age = sources.age_days(job)
+    return age is None or age <= max_age
+
+
 def discover(cfg: dict[str, Any], fetch_json=sources.fetch_json, fetch_text=sources.fetch_text,
-             delay: float = sources.REQUEST_DELAY_SECONDS) -> tuple[list[sources.Job], list[str]]:
+             delay: float = sources.REQUEST_DELAY_SECONDS,
+             post_json=sources.post_json) -> tuple[list[sources.Job], list[str]]:
     jobs: list[sources.Job] = []
     notes: list[str] = []
     words = cfg.get("title_keywords") or []
     exclude = cfg.get("exclude_title_keywords") or []
     places = cfg.get("locations") or []
+    max_age = cfg.get("max_age_days") or None
 
     def keep(found: list[sources.Job]) -> list[sources.Job]:
-        return [j for j in found if _title_ok(j.title, words, exclude) and _location_ok(j.location, places)]
+        return [j for j in found if _title_ok(j.title, words, exclude) and _location_ok(j.location, places)
+                and _fresh(j, max_age)]
 
     def board(kind: str, key: str, url_for, parse) -> None:
         for item in cfg.get(kind) or []:
@@ -89,6 +100,31 @@ def discover(cfg: dict[str, Any], fetch_json=sources.fetch_json, fetch_text=sour
         except Exception as exc:
             notes.append(f"SmartRecruiters {item.get('id')}: {type(exc).__name__} {str(exc)[:100]}")
 
+    for item in cfg.get("workday") or []:
+        name = f"Workday {item.get('company') or item.get('tenant')}"
+        try:
+            host, tenant, site = item["host"], item["tenant"], item["site"]
+            if not sources.allowed_by_robots(sources.workday_page(host, site), read=fetch_text):
+                notes.append(f"{name}: robots.txt does not allow reading this job site, skipped.")
+                continue
+            base = sources.workday_base(host, tenant, site)
+            listed: list[sources.Job] = []
+            for search in item.get("searches") or [""]:
+                body = {"appliedFacets": {}, "limit": sources.WORKDAY_SEARCH_LIMIT, "offset": 0,
+                        "searchText": search}
+                listed += sources.parse_workday_list(post_json(base + "/jobs", body), item["company"], host, site)
+            seen: set[str] = set()
+            listed = [j for j in listed if not (j.url in seen or seen.add(j.url))]
+            for index, job in enumerate(keep(listed)[: sources.MAX_PAGE_LINKS]):
+                if index and delay:
+                    time.sleep(delay)
+                job.description, where = sources.workday_detail(fetch_json(base + job.extra["detail_path"]))
+                job.location = where or job.location
+                if _location_ok(job.location, places):
+                    jobs.append(job)
+        except Exception as exc:
+            notes.append(f"{name}: {type(exc).__name__} {str(exc)[:100]}")
+
     if cfg.get("remotive"):
         try:
             jobs.extend(keep(sources.parse_remotive(fetch_json(sources.REMOTIVE_URL))))
@@ -103,7 +139,8 @@ def discover(cfg: dict[str, Any], fetch_json=sources.fetch_json, fetch_text=sour
     return jobs, notes
 
 
-SOURCE_KINDS = ("greenhouse", "lever", "ashby", "recruitee", "smartrecruiters", "remotive", "careers_pages")
+SOURCE_KINDS = ("greenhouse", "lever", "ashby", "recruitee", "smartrecruiters", "workday", "remotive",
+                "careers_pages")
 
 
 def _unvetted(job: sources.Job) -> bool:

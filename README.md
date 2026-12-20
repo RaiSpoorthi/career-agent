@@ -324,6 +324,12 @@ format is in the file's comments.
 - **Greenhouse / Lever / Ashby / Recruitee boards:** many companies list jobs at `job-boards.greenhouse.io/<name>`
   or `jobs.lever.co/<name>`. Put the `<name>` in the file. These are public feeds meant for this. A wrong name
   only logs a "note:" line for that company.
+- **Workday sites** (`<company>.wd5.myworkdayjobs.com`, used by many large companies' India offices): add the
+  host, tenant and site from a job link, plus a few `searches`. The agent reads the same public job list any
+  visitor sees (after checking `robots.txt`), keeps matching listings and tailors the packet. Workday needs an
+  account in your name to apply, so these jobs always come to you to submit.
+- **Fresh jobs only:** `max_age_days: 7` keeps listings posted in the last 7 days (Greenhouse, Lever, Ashby and
+  Workday say when a job was posted; listings with no date are kept). Fewer applicants have seen a fresh job.
 - **Other career pages:** add the URL and words to look for in link text. The program follows only links on the
   same site, checks `robots.txt` before every page, waits 2 seconds between pages, and reads at most 25 listings
   per company.

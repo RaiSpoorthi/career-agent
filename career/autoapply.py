@@ -361,6 +361,10 @@ def apply_to_job(tracker: Tracker, profile: Profile, job_id: str, *, mode: str =
         return hand_off(f"Link not opened for safety: {safety.reason}. Open it yourself only if you trust it.",
                         "manual-only")
     if kind == "unsupported" and mode == "auto":
+        if "myworkdayjobs.com" in url:
+            return hand_off("Workday asks you to sign in or create an account, so you apply yourself: open the "
+                            "listing, upload the tailored resume and copy the answers from this job's page.",
+                            "manual-only")
         return hand_off("This application portal is not one the agent fills automatically. Press Take over.",
                         "manual-only")
 

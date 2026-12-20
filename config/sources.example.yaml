@@ -7,6 +7,7 @@
 #   ashby:           https://jobs.ashbyhq.com/<board>
 #   recruitee:       https://<site>.recruitee.com
 #   smartrecruiters: https://jobs.smartrecruiters.com/<id>
+#   workday:         https://<host>/en-US/<site>  (read only: you apply there yourself)
 #   remotive:        remote jobs from remotive.com (true/false)
 #   careers_pages:   any public careers page; robots.txt is respected
 # Find the name in the company's careers-page address. A wrong name only produces a
@@ -25,6 +26,8 @@ exclude_title_keywords: [senior, sr, staff, principal, lead, manager, director, 
                          sales, seller, account, accountant, accounting, billing, payroll, benefits, tax, legal,
                          counsel, real estate, marketing, recruiter, recruiting, talent, people, finance, designer, ux,
                          content, intern, internship, "ii", "iii", "iv"]
+# Keep only listings posted in the last N days (boards that give no date are kept). Fresh = fewer applicants.
+max_age_days: 14
 # ...and its location mentions one of these (or gives no location). Remove this line to keep every location.
 locations: [india, bengaluru, bangalore, remote, anywhere, worldwide, apac]
 
@@ -64,6 +67,11 @@ recruitee: []
 
 smartrecruiters: []
 # Example:  - {id: ExampleCompany, company: Example Co}
+
+workday: []
+# Example (read-only; applying on Workday needs your own account, so these always come to you):
+#  - {company: Example Co, host: example.wd5.myworkdayjobs.com, tenant: example, site: External,
+#     searches: [software engineer, security]}
 
 # Remote-only listings from remotive.com. Most are for other countries, so your rules will
 # mark many REVIEW or SKIP. Their terms ask for at most a few requests a day: run the agent once or twice daily.
